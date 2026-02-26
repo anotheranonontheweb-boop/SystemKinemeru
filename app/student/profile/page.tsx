@@ -1,0 +1,245 @@
+"use client"
+
+import { useEffect, useState } from "react"
+import { useRouter } from "next/navigation"
+
+export default function StudentProfilePage() {
+  const router = useRouter()
+  const [loading, setLoading] = useState(false)
+  const [name, setName] = useState("")
+  const [email, setEmail] = useState("")
+  const [currentPassword, setCurrentPassword] = useState("")
+  const [newPassword, setNewPassword] = useState("")
+  const [confirmPassword, setConfirmPassword] = useState("")
+  const [message, setMessage] = useState("")
+  const [error, setError] = useState("")
+
+  useEffect(() => {
+    const checkAuth = () => {
+      if (typeof window !== "undefined") {
+        const userRole = localStorage.getItem("userRole")
+        const userId = localStorage.getItem("userId")
+
+        if (!userId || userRole !== "student") {
+          router.push("/")
+          return
+        }
+
+        setName(localStorage.getItem("username") || "")
+        setEmail(localStorage.getItem("userEmail") || "")
+      }
+    }
+    checkAuth()
+  }, [router])
+
+  const handleUpdateProfile = async (e: React.FormEvent) => {
+    e.preventDefault()
+    setLoading(true)
+    setError("")
+    setMessage("")
+
+    try {
+      const userId = localStorage.getItem("userId")
+      const response = await fetch("/api/student/profile", {
+        method: "PUT",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ userId, name }),
+      })
+
+      const data = await response.json()
+
+      if (data.success) {
+        localStorage.setItem("username", name)
+        setMessage("Profile updated successfully!")
+      } else {
+        setError(data.error || "Failed to update profile")
+      }
+    } catch (err) {
+      setError("An error occurred. Please try again.")
+    } finally {
+      setLoading(false)
+    }
+  }
+
+  const handleChangePassword = async (e: React.FormEvent) => {
+    e.preventDefault()
+    setLoading(true)
+    setError("")
+    setMessage("")
+
+    if (newPassword !== confirmPassword) {
+      setError("New passwords do not match")
+      setLoading(false)
+      return
+    }
+
+    if (newPassword.length < 6) {
+      setError("Password must be at least 6 characters")
+      setLoading(false)
+      return
+    }
+
+    try {
+      const userId = localStorage.getItem("userId")
+      const response = await fetch("/api/student/profile", {
+        method: "PUT",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ userId, currentPassword, newPassword }),
+      })
+
+      const data = await response.json()
+
+      if (data.success) {
+        setMessage("Password changed successfully!")
+        setCurrentPassword("")
+        setNewPassword("")
+        setConfirmPassword("")
+      } else {
+        setError(data.error || "Failed to change password")
+      }
+    } catch (err) {
+      setError("An error occurred. Please try again.")
+    } finally {
+      setLoading(false)
+    }
+  }
+
+  const handleLogout = () => {
+    localStorage.clear()
+    router.push("/")
+  }
+
+  const section = typeof window !== "undefined" ? localStorage.getItem("userSection") || "10-A" : "10-A"
+
+  return (
+    <div className="min-h-screen bg-[#f5f7fb] dark:bg-[#121826]">
+      <header className="bg-white dark:bg-[#1e293b] shadow-md sticky top-0 z-40">
+        <div className="max-w-7xl mx-auto px-4">
+          <div className="flex items-center justify-between h-16">
+            <div className="flex items-center gap-3">
+              <button onClick={() => router.push("/student")} className="text-[#4361ee] hover:opacity-80">
+                <i className="fas fa-arrow-left text-xl"></i>
+              </button>
+              <i className="fas fa-user text-2xl text-[#4361ee]"></i>
+              <h1 className="text-xl font-bold text-gray-900 dark:text-white">Profile</h1>
+            </div>
+            <button onClick={handleLogout} className="px-4 py-2 bg-red-500 text-white rounded-lg hover:bg-red-600">
+              Logout
+            </button>
+          </div>
+        </div>
+      </header>
+
+      <main className="max-w-4xl mx-auto px-4 py-8">
+        {/* Profile Info Card */}
+        <div className="bg-white dark:bg-[#1e293b] rounded-xl p-6 shadow-md mb-6">
+          <div className="flex items-center gap-6 mb-6">
+            <div className="w-24 h-24 bg-gradient-to-br from-[#4361ee] to-[#3a0ca3] rounded-full flex items-center justify-center text-white text-3xl font-bold">
+              {name.charAt(0)}
+            </div>
+            <div>
+              <h2 className="text-2xl font-bold text-gray-900 dark:text-white">{name}</h2>
+              <p className="text-gray-600 dark:text-gray-400">{email}</p>
+              <div className="flex gap-3 mt-2">
+                <span className="px-3 py-1 bg-[#4361ee] text-white text-sm rounded-full">Student</span>
+                <span className="px-3 py-1 bg-gray-200 dark:bg-gray-700 text-gray-700 dark:text-gray-300 text-sm rounded-full">
+                  Section {section}
+                </span>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        {/* Messages */}
+        {error && (
+          <div className="mb-6 p-4 bg-red-50 dark:bg-red-900/20 border border-red-200 dark:border-red-800 rounded-lg">
+            <p className="text-sm text-red-600 dark:text-red-400">{error}</p>
+          </div>
+        )}
+        {message && (
+          <div className="mb-6 p-4 bg-green-50 dark:bg-green-900/20 border border-green-200 dark:border-green-800 rounded-lg">
+            <p className="text-sm text-green-600 dark:text-green-400">{message}</p>
+          </div>
+        )}
+
+        {/* Update Profile Form */}
+        <div className="bg-white dark:bg-[#1e293b] rounded-xl p-6 shadow-md mb-6">
+          <h3 className="text-xl font-bold text-gray-900 dark:text-white mb-4">Update Profile</h3>
+          <form onSubmit={handleUpdateProfile} className="space-y-4">
+            <div>
+              <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-2">Full Name</label>
+              <input
+                type="text"
+                value={name}
+                onChange={(e) => setName(e.target.value)}
+                className="w-full px-4 py-3 rounded-lg border border-gray-300 dark:border-gray-600 bg-white dark:bg-[#0f172a] text-gray-900 dark:text-white focus:ring-2 focus:ring-[#4361ee] focus:border-transparent outline-none"
+                required
+              />
+            </div>
+            <div>
+              <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-2">Email</label>
+              <input
+                type="email"
+                value={email}
+                disabled
+                className="w-full px-4 py-3 rounded-lg border border-gray-300 dark:border-gray-600 bg-gray-100 dark:bg-gray-800 text-gray-500 cursor-not-allowed"
+              />
+              <p className="text-xs text-gray-500 mt-1">Email cannot be changed</p>
+            </div>
+            <button
+              type="submit"
+              disabled={loading}
+              className="w-full bg-[#4361ee] text-white py-3 rounded-lg font-semibold hover:opacity-90 transition disabled:opacity-50"
+            >
+              {loading ? "Updating..." : "Update Profile"}
+            </button>
+          </form>
+        </div>
+
+        {/* Change Password Form */}
+        <div className="bg-white dark:bg-[#1e293b] rounded-xl p-6 shadow-md">
+          <h3 className="text-xl font-bold text-gray-900 dark:text-white mb-4">Change Password</h3>
+          <form onSubmit={handleChangePassword} className="space-y-4">
+            <div>
+              <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-2">Current Password</label>
+              <input
+                type="password"
+                value={currentPassword}
+                onChange={(e) => setCurrentPassword(e.target.value)}
+                className="w-full px-4 py-3 rounded-lg border border-gray-300 dark:border-gray-600 bg-white dark:bg-[#0f172a] text-gray-900 dark:text-white focus:ring-2 focus:ring-[#4361ee] focus:border-transparent outline-none"
+                required
+              />
+            </div>
+            <div>
+              <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-2">New Password</label>
+              <input
+                type="password"
+                value={newPassword}
+                onChange={(e) => setNewPassword(e.target.value)}
+                className="w-full px-4 py-3 rounded-lg border border-gray-300 dark:border-gray-600 bg-white dark:bg-[#0f172a] text-gray-900 dark:text-white focus:ring-2 focus:ring-[#4361ee] focus:border-transparent outline-none"
+                required
+              />
+            </div>
+            <div>
+              <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-2">Confirm New Password</label>
+              <input
+                type="password"
+                value={confirmPassword}
+                onChange={(e) => setConfirmPassword(e.target.value)}
+                className="w-full px-4 py-3 rounded-lg border border-gray-300 dark:border-gray-600 bg-white dark:bg-[#0f172a] text-gray-900 dark:text-white focus:ring-2 focus:ring-[#4361ee] focus:border-transparent outline-none"
+                required
+              />
+            </div>
+            <button
+              type="submit"
+              disabled={loading}
+              className="w-full bg-[#4361ee] text-white py-3 rounded-lg font-semibold hover:opacity-90 transition disabled:opacity-50"
+            >
+              {loading ? "Changing..." : "Change Password"}
+            </button>
+          </form>
+        </div>
+      </main>
+    </div>
+  )
+}
