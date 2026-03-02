@@ -80,13 +80,30 @@ export async function POST(request: NextRequest) {
         student: {
           name: user.name,
           grade: user.grade,
+          avatar: user.avatar,
         },
         scannedAt: result.record.scanned_at,
         status: result.record.status,
         duplicate: true,
       }, { status: 200 })
     }
-    
+
+    // Add activity for attendance
+    const statusText = result.record.status === 'present' ? 'attended class' : `arrived ${result.record.status}`
+    await fetch('/api/recent-activities', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        user_id: user.id,
+        activity_type: result.record.status === 'present' ? 'attendance_present' : 'attendance_late',
+        title: result.record.status === 'present' ? 'Attended Class' : 'Arrived Late',
+        description: `You ${statusText} today!`,
+        icon: 'fa-calendar-check',
+        icon_color: result.record.status === 'present' ? '#22c55e' : '#f97316',
+        points: result.record.status === 'present' ? 10 : 5
+      })
+    }).catch(err => console.error('Failed to add activity:', err))
+
     return NextResponse.json({
       success: true,
       message: result.message,
@@ -95,6 +112,7 @@ export async function POST(request: NextRequest) {
         name: user.name,
         grade: user.grade,
         email: user.email,
+        avatar: user.avatar,
       },
       scannedAt: result.record.scanned_at,
       status: result.record.status,

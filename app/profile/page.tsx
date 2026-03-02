@@ -1,6 +1,6 @@
 "use client"
 
-import { useEffect, useState } from "react"
+import { useEffect, useState, useRef } from "react"
 import { useRouter } from "next/navigation"
 import Header from "@/components/header"
 import { useTheme } from "@/lib/theme-context"
@@ -39,6 +39,8 @@ export default function ProfilePage() {
   const [showQR, setShowQR] = useState(false)
   const [loading, setLoading] = useState(true)
   const [attendanceStats, setAttendanceStats] = useState<AttendanceStats | null>(null)
+  const fileInputRef = useRef<HTMLInputElement>(null)
+  const [uploadingAvatar, setUploadingAvatar] = useState(false)
 
   useEffect(() => {
     const fetchData = async () => {
@@ -79,6 +81,80 @@ export default function ProfilePage() {
     fetchData()
   }, [router])
 
+  // Check if avatar is a base64 image
+  const isAvatarImage = (avatar: string) => {
+    return avatar && avatar.startsWith('data:image')
+  }
+
+  // Handle avatar click to trigger file input
+  const handleAvatarClick = () => {
+    fileInputRef.current?.click()
+  }
+
+  // Handle file selection and upload
+  const handleAvatarChange = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0]
+    if (!file || !user) return
+
+    // Validate file type
+    if (!file.type.startsWith('image/')) {
+      alert('Please select an image file')
+      return
+    }
+
+    // Validate file size (max 2MB)
+    if (file.size > 2 * 1024 * 1024) {
+      alert('Image must be less than 2MB')
+      return
+    }
+
+    setUploadingAvatar(true)
+
+    try {
+      // Convert to base64
+      const reader = new FileReader()
+      reader.onload = async () => {
+        const base64 = reader.result as string
+        
+        // Update user avatar in database
+        const userId = localStorage.getItem('userId')
+        const userRole = localStorage.getItem('userRole')
+        
+        let response
+        if (userRole === 'student') {
+          response = await fetch('/api/student/profile', {
+            method: 'PUT',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ userId, avatar: base64 })
+          })
+        } else {
+          response = await fetch('/api/teacher/profile', {
+            method: 'PUT',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ userId, userRole, avatar: base64 })
+          })
+        }
+
+        if (response.ok) {
+          // Update local state
+          setUser({ ...user, avatar: base64 })
+        } else {
+          alert('Failed to update avatar')
+        }
+        setUploadingAvatar(false)
+      }
+      reader.onerror = () => {
+        alert('Failed to read file')
+        setUploadingAvatar(false)
+      }
+      reader.readAsDataURL(file)
+    } catch (error) {
+      console.error('Error uploading avatar:', error)
+      alert('Failed to upload avatar')
+      setUploadingAvatar(false)
+    }
+  }
+
   if (loading) {
     return (
       <div className="min-h-screen bg-[#f5f7fb] dark:bg-[#121826]">
@@ -114,12 +190,34 @@ export default function ProfilePage() {
           <div className="flex items-center justify-between flex-wrap gap-6">
             <div className="flex items-center gap-6">
               <div className="relative">
-                <div className="w-24 h-24 bg-gradient-to-br from-[#4361ee] to-[#3a0ca3] rounded-full flex items-center justify-center text-white text-3xl font-bold">
-                  {user.name.substring(0, 2).toUpperCase()}
+                <div 
+                  className="w-24 h-24 rounded-full flex items-center justify-center text-white text-3xl font-bold overflow-hidden cursor-pointer hover:opacity-90 transition"
+                  onClick={handleAvatarClick}
+                  title="Click to change profile picture"
+                >
+                  {user.avatar && isAvatarImage(user.avatar) ? (
+                    <img src={user.avatar} alt={user.name} className="w-full h-full object-cover" />
+                  ) : (
+                    <div className="w-full h-full bg-gradient-to-br from-[#4361ee] to-[#3a0ca3] flex items-center justify-center">
+                      {user.name.substring(0, 2).toUpperCase()}
+                    </div>
+                  )}
                 </div>
+                {uploadingAvatar && (
+                  <div className="absolute inset-0 bg-black/50 rounded-full flex items-center justify-center">
+                    <div className="animate-spin rounded-full h-6 w-6 border-b-2 border-white"></div>
+                  </div>
+                )}
                 <div className="absolute -bottom-1 -right-1 w-8 h-8 bg-green-500 rounded-full border-4 border-white dark:border-[#1e293b] flex items-center justify-center">
                   <CheckCircle size={16} className="text-white" />
                 </div>
+                <input
+                  ref={fileInputRef}
+                  type="file"
+                  accept="image/*"
+                  onChange={handleAvatarChange}
+                  className="hidden"
+                />
               </div>
               <div>
                 <h1 className="text-3xl font-bold text-gray-900 dark:text-white mb-1">{user.name}</h1>

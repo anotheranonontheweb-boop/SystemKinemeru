@@ -41,8 +41,14 @@ export async function POST(request: NextRequest) {
       teacherData = await db.findTeacherById(user.id)
       // Get the section this teacher is assigned to
       if (teacherData) {
+        // First try to get from sections table
         const section = await db.getSectionByAdviser(user.id)
         teacherSection = section?.section_name || null
+        
+        // Fallback: check if teacher has a section_id field
+        if (!teacherSection && (teacherData as any).section_id) {
+          teacherSection = (teacherData as any).section_id
+        }
       }
     }
 

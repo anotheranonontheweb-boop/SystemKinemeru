@@ -1,6 +1,6 @@
 "use client"
 
-import { useEffect, useState } from "react"
+import { useEffect, useState, useRef } from "react"
 import { useRouter } from "next/navigation"
 
 export default function StudentProfilePage() {
@@ -8,11 +8,14 @@ export default function StudentProfilePage() {
   const [loading, setLoading] = useState(false)
   const [name, setName] = useState("")
   const [email, setEmail] = useState("")
+  const [avatar, setAvatar] = useState("")
   const [currentPassword, setCurrentPassword] = useState("")
   const [newPassword, setNewPassword] = useState("")
   const [confirmPassword, setConfirmPassword] = useState("")
   const [message, setMessage] = useState("")
   const [error, setError] = useState("")
+  const fileInputRef = useRef<HTMLInputElement>(null)
+  const [uploadingAvatar, setUploadingAvatar] = useState(false)
 
   useEffect(() => {
     const checkAuth = () => {
@@ -31,6 +34,69 @@ export default function StudentProfilePage() {
     }
     checkAuth()
   }, [router])
+
+  // Check if avatar is a base64 image
+  const isAvatarImage = (avatarStr: string) => {
+    return avatarStr && avatarStr.startsWith('data:image')
+  }
+
+  // Handle avatar click to trigger file input
+  const handleAvatarClick = () => {
+    fileInputRef.current?.click()
+  }
+
+  // Handle file selection and upload
+  const handleAvatarChange = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0]
+    if (!file) return
+
+    // Validate file type
+    if (!file.type.startsWith('image/')) {
+      setError('Please select an image file')
+      return
+    }
+
+    // Validate file size (max 2MB)
+    if (file.size > 2 * 1024 * 1024) {
+      setError('Image must be less than 2MB')
+      return
+    }
+
+    setUploadingAvatar(true)
+    setError('')
+
+    try {
+      // Convert to base64
+      const reader = new FileReader()
+      reader.onload = async () => {
+        const base64 = reader.result as string
+        
+        // Update user avatar in database
+        const userId = localStorage.getItem('userId')
+        const response = await fetch('/api/student/profile', {
+          method: 'PUT',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ userId, avatar: base64 })
+        })
+
+        if (response.ok) {
+          setAvatar(base64)
+          setMessage('Profile picture updated!')
+        } else {
+          setError('Failed to update profile picture')
+        }
+        setUploadingAvatar(false)
+      }
+      reader.onerror = () => {
+        setError('Failed to read file')
+        setUploadingAvatar(false)
+      }
+      reader.readAsDataURL(file)
+    } catch (err) {
+      setError('Failed to upload profile picture')
+      setUploadingAvatar(false)
+    }
+  }
 
   const handleUpdateProfile = async (e: React.FormEvent) => {
     e.preventDefault()
@@ -134,9 +200,31 @@ export default function StudentProfilePage() {
         {/* Profile Info Card */}
         <div className="bg-white dark:bg-[#1e293b] rounded-xl p-6 shadow-md mb-6">
           <div className="flex items-center gap-6 mb-6">
-            <div className="w-24 h-24 bg-gradient-to-br from-[#4361ee] to-[#3a0ca3] rounded-full flex items-center justify-center text-white text-3xl font-bold">
-              {name.charAt(0)}
+            <div 
+              className="w-24 h-24 rounded-full flex items-center justify-center text-white text-3xl font-bold overflow-hidden cursor-pointer hover:opacity-90 transition relative"
+              onClick={handleAvatarClick}
+              title="Click to change profile picture"
+            >
+              {avatar && isAvatarImage(avatar) ? (
+                <img src={avatar} alt={name} className="w-full h-full object-cover" />
+              ) : (
+                <div className="w-full h-full bg-gradient-to-br from-[#4361ee] to-[#3a0ca3] flex items-center justify-center">
+                  {name.charAt(0)}
+                </div>
+              )}
+              {uploadingAvatar && (
+                <div className="absolute inset-0 bg-black/50 rounded-full flex items-center justify-center">
+                  <div className="animate-spin rounded-full h-6 w-6 border-b-2 border-white"></div>
+                </div>
+              )}
             </div>
+            <input
+              ref={fileInputRef}
+              type="file"
+              accept="image/*"
+              onChange={handleAvatarChange}
+              className="hidden"
+            />
             <div>
               <h2 className="text-2xl font-bold text-gray-900 dark:text-white">{name}</h2>
               <p className="text-gray-600 dark:text-gray-400">{email}</p>

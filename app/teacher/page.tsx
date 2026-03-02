@@ -3,6 +3,7 @@
 import { useEffect, useState } from "react"
 import { useRouter } from "next/navigation"
 import Link from "next/link"
+import { useTheme } from "@/lib/theme-context"
 
 interface TeacherStats {
   totalStudents: number
@@ -13,6 +14,7 @@ interface TeacherStats {
 
 export default function TeacherDashboard() {
   const router = useRouter()
+  const { isDarkMode, toggleTheme } = useTheme()
   const [loading, setLoading] = useState(true)
   const [stats, setStats] = useState<TeacherStats>({
     totalStudents: 0,
@@ -130,6 +132,17 @@ export default function TeacherDashboard() {
               <span className="text-sm text-gray-600 dark:text-gray-400">
                 Welcome, <span className="font-semibold text-gray-900 dark:text-white">{teacherName}</span>
               </span>
+              <button
+                onClick={toggleTheme}
+                className="flex items-center justify-center w-10 h-10 rounded-lg hover:bg-gray-100 dark:hover:bg-[#0f172a] transition"
+                title={`Switch to ${isDarkMode ? "light" : "dark"} mode`}
+              >
+                {isDarkMode ? (
+                  <i className="fas fa-sun text-yellow-500"></i>
+                ) : (
+                  <i className="fas fa-moon text-gray-600"></i>
+                )}
+              </button>
               <button
                 onClick={handleLogout}
                 className="flex items-center gap-2 px-4 py-2 bg-red-500 text-white rounded-lg font-medium hover:bg-red-600 transition"

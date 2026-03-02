@@ -1,5 +1,6 @@
 import { type NextRequest, NextResponse } from "next/server"
 import { supabase } from "@/lib/supabase"
+import { getDatabase } from "@/lib/db"
 
 export async function GET(request: NextRequest) {
   try {
@@ -161,6 +162,24 @@ export async function POST(request: NextRequest) {
       console.error("[v0] Attendance insert error:", error)
       return NextResponse.json({ error: "Failed to record attendance: " + error.message }, { status: 500 })
     }
+
+    // Add activity for attendance
+    const db = await getDatabase()
+    const numericUserId = parseInt(userId)
+    const statusText = status === 'present' ? 'marked present' : status === 'late' ? 'marked as late' : 'marked as absent'
+    await fetch('/api/recent-activities', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        user_id: numericUserId,
+        activity_type: status === 'present' ? 'attendance_present' : status === 'late' ? 'attendance_late' : 'attendance_absent',
+        title: status === 'present' ? 'Attendance Marked' : status === 'late' ? 'Late Arrival' : 'Absent',
+        description: `You were ${statusText} by your teacher`,
+        icon: status === 'present' ? 'fa-calendar-check' : status === 'late' ? 'fa-clock' : 'fa-user-slash',
+        icon_color: status === 'present' ? '#22c55e' : status === 'late' ? '#f97316' : '#ef4444',
+        points: status === 'present' ? 10 : status === 'late' ? 5 : 0
+      })
+    }).catch(err => console.error('Failed to add activity:', err))
 
     return NextResponse.json({ success: true, record, created: true })
   } catch (error) {

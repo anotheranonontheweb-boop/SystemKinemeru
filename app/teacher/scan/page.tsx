@@ -2,7 +2,7 @@
 
 import { useEffect, useState, useRef } from "react"
 import { useRouter } from "next/navigation"
-import { Html5QrcodeScanner } from "html5-qrcode"
+import { Html5Qrcode } from "html5-qrcode"
 
 interface ScannedStudent {
   id: number
@@ -10,6 +10,7 @@ interface ScannedStudent {
   grade: string
   time: string
   status: "present" | "late" | "absent"
+  avatar?: string
 }
 
 interface Student {
@@ -17,6 +18,16 @@ interface Student {
   name: string
   grade: string
   section_id: string
+  avatar?: string
+}
+
+interface PendingStudent {
+  id: number
+  name: string
+  grade: string
+  section: string
+  avatar?: string
+  email?: string
 }
 
 export default function TeacherScanPage() {
@@ -37,8 +48,15 @@ export default function TeacherScanPage() {
   const [absenceType, setAbsenceType] = useState<"excused" | "unexcused">("unexcused")
   const [manualId, setManualId] = useState("")
   const [manualMode, setManualMode] = useState(false)
-  const scannerRef = useRef<Html5QrcodeScanner | null>(null)
+  const [availableCameras, setAvailableCameras] = useState<{id: string, label: string}[]>([])
+  const [currentCameraIndex, setCurrentCameraIndex] = useState(0)
+  const scannerRef = useRef<Html5Qrcode | null>(null)
   const isScanning = useRef(false)
+
+  // Confirmation modal states
+  const [showConfirmModal, setShowConfirmModal] = useState(false)
+  const [pendingStudent, setPendingStudent] = useState<PendingStudent | null>(null)
+  const [pendingQrData, setPendingQrData] = useState<string | null>(null)
 
   useEffect(() => {
     const checkAuth = () => {
@@ -63,6 +81,137 @@ export default function TeacherScanPage() {
     } catch (err) {
       console.error("Failed to fetch students:", err)
     }
+  }
+
+  // Check if avatar is a base64 image
+  const isAvatarImage = (avatar: string) => {
+    return avatar && avatar.startsWith('data:image')
+  }
+
+  // Process scanned QR code - show confirmation modal first
+  const processScanWithConfirmation = async (qrData: string) => {
+    if (!sessionId) return
+
+    // Prevent duplicate scans in quick succession
+    const existingScan = scannedStudents.find(s => 
+      qrData.includes(s.id.toString())
+    )
+    if (existingScan) {
+      setError("Already scanned!")
+      setTimeout(() => setError(""), 3000)
+      return
+    }
+
+    // Parse QR code to get student ID
+    const qrPattern = /^STU:(\d+):SCHOOL2024$/
+    const match = qrData.match(qrPattern)
+    
+    if (!match) {
+      setError("Invalid QR code format")
+      return
+    }
+
+    const studentId = parseInt(match[1])
+
+    try {
+      // Fetch student details from database
+      const response = await fetch(`/api/teacher/students?section=${localStorage.getItem("userSection") || "10-A"}`)
+      const data = await response.json()
+      const studentList = data.students || []
+      
+      const student = studentList.find((s: Student) => s.id === studentId)
+      
+      if (!student) {
+        setError("Student not found in your section")
+        setTimeout(() => setError(""), 3000)
+        return
+      }
+
+      // Check if already scanned
+      const alreadyScanned = scannedStudents.find(s => s.id === studentId)
+      if (alreadyScanned) {
+        setError(`${student.name} already marked as ${alreadyScanned.status}!`)
+        setTimeout(() => setError(""), 3000)
+        return
+      }
+
+      // Show confirmation modal
+      setPendingStudent({
+        id: student.id,
+        name: student.name,
+        grade: student.grade,
+        section: student.section_id,
+        avatar: student.avatar
+      })
+      setPendingQrData(qrData)
+      setShowConfirmModal(true)
+    } catch (err) {
+      console.error("Error fetching student:", err)
+      setError("Failed to validate student")
+    }
+  }
+
+  // Confirm attendance after modal - with status (present or late)
+  const confirmAttendance = async (status: "present" | "late") => {
+    if (!pendingStudent || !pendingQrData || !sessionId) return
+
+    try {
+      // Use the teacher attendance API to manually mark with specific status
+      const response = await fetch("/api/teacher/attendance", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          sessionId: sessionId,
+          userId: pendingStudent.id,
+          studentName: pendingStudent.name,
+          grade: pendingStudent.grade,
+          status: status,
+          scanMethod: "qr_code",
+        }),
+      })
+
+      const data = await response.json()
+
+      if (data.success || data.message?.includes("already")) {
+        const student: ScannedStudent = {
+          id: pendingStudent.id,
+          name: pendingStudent.name,
+          grade: pendingStudent.grade,
+          time: new Date().toLocaleTimeString(),
+          status: status,
+          avatar: pendingStudent.avatar
+        }
+
+        setScannedStudents((prev) => [...prev, student])
+        setLastScan(student)
+        setSuccess(`${student.name} marked as ${student.status}!`)
+        setError("")
+
+        // Play sound
+        try {
+          const audio = new Audio("/beep.mp3")
+          audio.play().catch(() => {})
+        } catch {}
+
+        setTimeout(() => setSuccess(""), 3000)
+      } else {
+        setError(data.error || "Failed to mark attendance")
+      }
+    } catch (err) {
+      console.error("Scan error:", err)
+      setError("Failed to process scan")
+    } finally {
+      setShowConfirmModal(false)
+      setPendingStudent(null)
+      setPendingQrData(null)
+    }
+  }
+
+  // Cancel attendance confirmation
+  const cancelAttendance = () => {
+    setShowConfirmModal(false)
+    setPendingStudent(null)
+    setPendingQrData(null)
   }
 
   const markStudentAttendance = async (studentId: number, studentName: string, grade: string, status: "present" | "late" | "absent", absentReasonData?: string, absenceTypeData?: string) => {
@@ -133,44 +282,140 @@ export default function TeacherScanPage() {
     setAbsentStudent(null)
   }
 
-  const startCamera = async () => {
+  const startCamera = async (preferEnvironment: boolean = true) => {
     try {
       isScanning.current = true
       
-      const scanner = new Html5QrcodeScanner(
-        "qr-reader",
+      const scanner = new Html5Qrcode("qr-reader")
+      scannerRef.current = scanner
+
+      // Get available cameras to check what's available
+      const cameras = await Html5Qrcode.getCameras()
+      setAvailableCameras(cameras || [])
+      
+      // If no cameras available
+      if (cameras && cameras.length === 0) {
+        throw new Error("No cameras found on this device")
+      }
+
+      // Find the best camera - prefer environment (back) camera on mobile,
+      // but fall back to any available camera on desktop
+      let cameraId: string | undefined
+      let cameraIndex = 0
+      
+      if (preferEnvironment) {
+        // Try to find back camera first
+        const backCamera = cameras?.find((cam, index) => {
+          const label = cam.label.toLowerCase()
+          if (label.includes('back') || label.includes('environment') || label.includes('rear')) {
+            cameraIndex = index
+            return true
+          }
+          return false
+        })
+        cameraId = backCamera?.id
+        
+        // If no back camera found, use first camera
+        if (!cameraId && cameras && cameras.length > 0) {
+          cameraId = cameras[0].id
+        }
+      } else {
+        // Use the next camera in the list (for switching)
+        if (cameras && cameras.length > 0) {
+          cameraIndex = currentCameraIndex % cameras.length
+          cameraId = cameras[cameraIndex].id
+        }
+      }
+
+      setCurrentCameraIndex(cameraIndex)
+
+      // Start scanning with selected camera
+      await scanner.start(
+        cameraId ? { deviceId: { exact: cameraId } } : { facingMode: "environment" },
         {
           fps: 10,
           qrbox: { width: 250, height: 250 },
-          aspectRatio: 1.0,
         },
-        false
-      )
-      
-      scannerRef.current = scanner
-
-      scanner.render(
         (decodedText: string) => {
           // QR code detected!
           if (decodedText && isScanning.current) {
-            processScan(decodedText)
+            processScanWithConfirmation(decodedText)
           }
         },
         (error: any) => {
           // Ignore scan errors
         }
       )
-    } catch (err) {
+    } catch (err: any) {
       console.error("Camera error:", err)
-      setError("Unable to access camera. Please use manual entry.")
+      // More specific error messages
+      if (err.message?.includes("Permission") || err.message?.includes("NotAllowed")) {
+        setError("Camera permission denied. Please allow camera access or use manual entry.")
+      } else if (err.message?.includes("No cameras")) {
+        setError("No camera found on this device. Please use manual entry.")
+      } else {
+        setError("Unable to access camera. Please use manual entry.")
+      }
       setManualMode(true)
+    }
+  }
+
+  // Switch to next available camera
+  const switchCamera = async () => {
+    if (availableCameras.length <= 1) {
+      setError("Only one camera available")
+      setTimeout(() => setError(""), 2000)
+      return
+    }
+    
+    stopCamera()
+    const nextIndex = (currentCameraIndex + 1) % availableCameras.length
+    setCurrentCameraIndex(nextIndex)
+    await startCameraWithCameraIndex(nextIndex)
+  }
+
+  // Start camera with specific camera index
+  const startCameraWithCameraIndex = async (cameraIndex: number) => {
+    try {
+      isScanning.current = true
+      
+      const scanner = new Html5Qrcode("qr-reader")
+      scannerRef.current = scanner
+
+      const cameras = await Html5Qrcode.getCameras()
+      
+      if (!cameras || cameras.length === 0) {
+        throw new Error("No cameras found on this device")
+      }
+
+      const cameraId = cameras[cameraIndex % cameras.length].id
+
+      // Start scanning with selected camera
+      await scanner.start(
+        { deviceId: { exact: cameraId } },
+        {
+          fps: 10,
+          qrbox: { width: 250, height: 250 },
+        },
+        (decodedText: string) => {
+          if (decodedText && isScanning.current) {
+            processScanWithConfirmation(decodedText)
+          }
+        },
+        (error: any) => {
+          // Ignore scan errors
+        }
+      )
+    } catch (err: any) {
+      console.error("Camera switch error:", err)
+      setError("Failed to switch camera")
     }
   }
 
   const stopCamera = () => {
     isScanning.current = false
     if (scannerRef.current) {
-      scannerRef.current.clear().catch(() => {})
+      scannerRef.current.stop().catch(() => {})
       scannerRef.current = null
     }
   }
@@ -381,7 +626,14 @@ export default function TeacherScanPage() {
             <div className="grid grid-cols-1 md:grid-cols-2 gap-6 mb-6">
               {/* Camera View */}
               <div className="bg-white dark:bg-[#1e293b] rounded-xl p-4 shadow-md">
-                <h3 className="font-semibold text-gray-900 dark:text-white mb-4">Camera Scanner</h3>
+                <div className="flex items-center justify-between mb-4">
+                  <h3 className="font-semibold text-gray-900 dark:text-white">Camera Scanner</h3>
+                  {availableCameras.length > 0 && (
+                    <span className="text-xs text-gray-500 dark:text-gray-400">
+                      Camera {currentCameraIndex + 1}/{availableCameras.length}
+                    </span>
+                  )}
+                </div>
                 <div className="relative aspect-square bg-black rounded-lg overflow-hidden">
                   <div id="qr-reader" className="w-full h-full"></div>
                 </div>
@@ -393,6 +645,15 @@ export default function TeacherScanPage() {
                     >
                       {manualMode ? "Use Camera" : "Manual Entry"}
                     </button>
+                    {!manualMode && (
+                      <button
+                        onClick={switchCamera}
+                        className="px-4 py-2 bg-gray-200 dark:bg-gray-700 text-gray-700 dark:text-gray-300 rounded-lg hover:opacity-90 transition"
+                        title={availableCameras.length > 0 ? `Switch Camera (${currentCameraIndex + 1}/${availableCameras.length})` : "Switch Camera"}
+                      >
+                        <i className="fas fa-camera-rotate"></i>
+                      </button>
+                    )}
                     <button
                       onClick={() => {
                         setShowStudentList(!showStudentList)
@@ -676,6 +937,72 @@ export default function TeacherScanPage() {
                 onClick={() => setShowAbsentModal(false)}
                 className="flex-1 bg-gray-200 dark:bg-gray-700 text-gray-700 dark:text-gray-300 py-2 rounded-lg hover:opacity-90 transition"
               >
+                Cancel
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Student Confirmation Modal */}
+      {showConfirmModal && pendingStudent && (
+        <div 
+          className="fixed inset-0 bg-black/50 flex items-center justify-center z-50 p-4"
+          onClick={cancelAttendance}
+        >
+          <div 
+            className="bg-white dark:bg-[#1e293b] rounded-xl p-6 max-w-sm w-full"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="text-center mb-6">
+              <h2 className="text-xl font-bold text-gray-900 dark:text-white mb-4">
+                Confirm Attendance
+              </h2>
+              
+              {/* Student Profile */}
+              <div className="flex flex-col items-center">
+                <div className="w-24 h-24 rounded-full overflow-hidden mb-4 bg-gradient-to-br from-[#4361ee] to-[#3a0ca3] flex items-center justify-center">
+                  {pendingStudent.avatar && isAvatarImage(pendingStudent.avatar) ? (
+                    <img 
+                      src={pendingStudent.avatar} 
+                      alt={pendingStudent.name} 
+                      className="w-full h-full object-cover"
+                    />
+                  ) : (
+                    <span className="text-4xl text-white font-bold">
+                      {pendingStudent.name.charAt(0).toUpperCase()}
+                    </span>
+                  )}
+                </div>
+                <h3 className="text-lg font-bold text-gray-900 dark:text-white">
+                  {pendingStudent.name}
+                </h3>
+                <p className="text-gray-600 dark:text-gray-400">
+                  Grade {pendingStudent.grade} - Section {pendingStudent.section}
+                </p>
+              </div>
+            </div>
+
+            <div className="flex gap-3">
+              <button
+                onClick={() => confirmAttendance("present")}
+                className="flex-1 bg-green-500 text-white py-3 rounded-lg hover:bg-green-600 transition font-medium"
+              >
+                <i className="fas fa-check mr-2"></i>
+                Present
+              </button>
+              <button
+                onClick={() => confirmAttendance("late")}
+                className="flex-1 bg-amber-500 text-white py-3 rounded-lg hover:bg-amber-600 transition font-medium"
+              >
+                <i className="fas fa-clock mr-2"></i>
+                Late
+              </button>
+              <button
+                onClick={cancelAttendance}
+                className="flex-1 bg-gray-200 dark:bg-gray-700 text-gray-700 dark:text-gray-300 py-3 rounded-lg hover:opacity-90 transition font-medium"
+              >
+                <i className="fas fa-times mr-2"></i>
                 Cancel
               </button>
             </div>

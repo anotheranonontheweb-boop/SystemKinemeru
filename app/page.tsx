@@ -4,9 +4,11 @@ import type React from "react"
 
 import { useEffect, useState } from "react"
 import { useRouter } from "next/navigation"
+import { useTheme } from "@/lib/theme-context"
 
 export default function LoginPage() {
   const router = useRouter()
+  const { isDarkMode, toggleTheme } = useTheme()
   const [loading, setLoading] = useState(false)
   const [email, setEmail] = useState("")
   const [password, setPassword] = useState("")
@@ -92,6 +94,20 @@ export default function LoginPage() {
 
   return (
     <div className="min-h-screen flex items-center justify-center bg-gradient-to-br from-[#4361ee] to-[#3a0ca3] p-4">
+      {/* Theme Toggle Button */}
+      <div className="absolute top-4 right-4">
+        <button
+          onClick={toggleTheme}
+          className="flex items-center justify-center w-10 h-10 rounded-lg bg-white/10 hover:bg-white/20 text-white transition"
+          title={`Switch to ${isDarkMode ? "light" : "dark"} mode`}
+        >
+          {isDarkMode ? (
+            <i className="fas fa-sun text-yellow-400"></i>
+          ) : (
+            <i className="fas fa-moon"></i>
+          )}
+        </button>
+      </div>
       <div className="w-full max-w-md bg-white dark:bg-[#1e293b] rounded-2xl shadow-2xl p-8">
         <div className="text-center mb-8">
           <div className="inline-flex items-center justify-center w-20 h-20 bg-gradient-to-br from-[#4361ee] to-[#3a0ca3] rounded-full mb-4">

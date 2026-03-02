@@ -261,15 +261,14 @@ export async function getDatabase() {
 
     // Get students by section
     getStudentsBySection: async (sectionId: string) => {
-      // First try to get by section_id, then fallback to grade
-      const { data: bySectionId } = await supabase.from('users').select('*').eq('section_id', sectionId).eq('role', 'student')
-      const { data: byGrade } = await supabase.from('users').select('*').eq('grade', sectionId).eq('role', 'student')
+      // Get students where section_id OR grade matches the section
+      const { data, error } = await supabase
+        .from('users')
+        .select('*')
+        .eq('role', 'student')
+        .or(`section_id.eq.${sectionId},grade.eq.${sectionId}`)
       
-      // Combine both results, removing duplicates by id
-      const combined = [...(bySectionId || []), ...(byGrade || [])]
-      const unique = Array.from(new Map(combined.map(item => [item.id, item])).values())
-      
-      return unique as User[] | null
+      return data as User[] | null
     },
 
     // Get teacher by section

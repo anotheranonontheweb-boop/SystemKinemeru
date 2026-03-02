@@ -18,6 +18,7 @@ export default function HomePage() {
   const [userName, setUserName] = useState("John Smith")
   const [stats, setStats] = useState<UserStats | null>(null)
   const [loading, setLoading] = useState(true)
+  const [recentActivity, setRecentActivity] = useState<any[]>([])
 
   useEffect(() => {
     const fetchData = async () => {
@@ -36,6 +37,13 @@ export default function HomePage() {
             const data = await response.json()
             setUserName(data.user.name)
             setStats(data.stats)
+          }
+
+          // Fetch recent activity
+          const activityRes = await fetch(`/api/recent-activities?userId=${userId}`)
+          if (activityRes.ok) {
+            const activityData = await activityRes.json()
+            setRecentActivity(activityData.activities?.slice(0, 5) || [])
           }
         } catch (error) {
           console.error("Failed to fetch stats:", error)
@@ -181,27 +189,26 @@ export default function HomePage() {
             Recent Activity
           </h2>
           <div className="space-y-4">
-            {[
-              { icon: "fa-calendar-check", text: "Attended class today", time: "2 hours ago", color: "bg-green-500" },
-              { icon: "fa-star", text: "Earned 15 points", time: "5 hours ago", color: "bg-yellow-500" },
-              { icon: "fa-fire", text: "14-day streak milestone!", time: "1 day ago", color: "bg-orange-500" },
-              { icon: "fa-trophy", text: "Moved up to 5th place", time: "2 days ago", color: "bg-purple-500" },
-            ].map((activity, i) => (
-              <div
-                key={i}
-                className="flex items-center gap-4 p-3 rounded-lg hover:bg-gray-50 dark:hover:bg-[#0f172a] transition"
-              >
+            {recentActivity.length > 0 ? (
+              recentActivity.map((activity: any, i: number) => (
                 <div
-                  className={`w-10 h-10 ${activity.color} rounded-full flex items-center justify-center flex-shrink-0`}
+                  key={i}
+                  className="flex items-center gap-4 p-3 rounded-lg hover:bg-gray-50 dark:hover:bg-[#0f172a] transition"
                 >
-                  <i className={`fas ${activity.icon} text-white`}></i>
+                  <div className={`w-10 h-10 rounded-full flex items-center justify-center flex-shrink-0`} style={{ backgroundColor: activity.icon_color || '#4361ee' }}>
+                    <i className={`fas ${activity.icon || 'fa-clock'} text-white`}></i>
+                  </div>
+                  <div className="flex-1">
+                    <p className="text-gray-900 dark:text-white font-medium">{activity.title || activity.description}</p>
+                    <p className="text-sm text-gray-600 dark:text-gray-400">
+                      {new Date(activity.created_at).toLocaleString()}
+                    </p>
+                  </div>
                 </div>
-                <div className="flex-1">
-                  <p className="text-gray-900 dark:text-white font-medium">{activity.text}</p>
-                  <p className="text-sm text-gray-600 dark:text-gray-400">{activity.time}</p>
-                </div>
-              </div>
-            ))}
+              ))
+            ) : (
+              <p className="text-gray-500 dark:text-gray-400 text-center py-4">No recent activity</p>
+            )}
           </div>
         </div>
       </main>

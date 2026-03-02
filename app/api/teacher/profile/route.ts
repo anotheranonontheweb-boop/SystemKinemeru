@@ -3,7 +3,7 @@ import { getDatabase } from "@/lib/db"
 
 export async function PUT(request: NextRequest) {
   try {
-    const { userId, userRole, name, currentPassword, newPassword } = await request.json()
+    const { userId, userRole, name, avatar, currentPassword, newPassword } = await request.json()
 
     if (!userId) {
       return NextResponse.json({ error: "User ID is required" }, { status: 400 })
@@ -31,6 +31,12 @@ export async function PUT(request: NextRequest) {
       // Handle name update
       if (name) {
         await db.updateTeacher(parseInt(userId), { name })
+        return NextResponse.json({ success: true })
+      }
+
+      // Handle avatar update
+      if (avatar) {
+        await db.updateTeacher(parseInt(userId), { avatar })
         return NextResponse.json({ success: true })
       }
     }
